@@ -17,7 +17,7 @@ import kotlin.math.min
  *  два пальца движение — прокрутка; тап и сразу удержание — перетаскивание.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class TouchpadView(ctx: Context, private val hid: HidController) : View(ctx) {
+class TouchpadView(ctx: Context, private val hid: HidLink) : View(ctx) {
 
     var sensitivity = 2.0f
     var scrollSpeed = 1.0f

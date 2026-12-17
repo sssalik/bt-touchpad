@@ -18,18 +18,18 @@ import java.util.concurrent.Executors
 class HidController(
     private val ctx: Context,
     private val onStatus: (String) -> Unit,
-) {
+) : HidLink {
     companion object {
         const val BTN_LEFT = 1
         const val BTN_RIGHT = 2
         const val BTN_MIDDLE = 4
 
-        private const val ID_MOUSE = 1
-        private const val ID_KEYBOARD = 2
+        const val ID_MOUSE = 1
+        const val ID_KEYBOARD = 2
         private const val PREFS = "bt_touchpad"
         private const val KEY_LAST_HOST = "last_host"
 
-        private val DESCRIPTOR: ByteArray = intArrayOf(
+        val DESCRIPTOR: ByteArray = intArrayOf(
             // ----- Мышь, Report ID 1: [кнопки, X, Y, колесо, гориз. прокрутка]
             0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, ID_MOUSE,
             0x09, 0x01, 0xA1, 0x00,
@@ -71,9 +71,9 @@ class HidController(
     private var buttons = 0
     private var flushQueued = false
 
-    val isConnected: Boolean get() = host != null
+    override val isConnected: Boolean get() = host != null
     val adapterName: String get() = try { adapter?.name ?: "" } catch (e: SecurityException) { "" }
-    val bluetoothEnabled: Boolean get() = adapter?.isEnabled == true
+    override val bluetoothEnabled: Boolean get() = adapter?.isEnabled == true
 
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
@@ -146,7 +146,7 @@ class HidController(
         }
     }
 
-    fun start() {
+    override fun start() {
         val a = adapter
         if (a == null) { onStatus("На телефоне нет Bluetooth"); return }
         if (!a.isEnabled) { onStatus("Включите Bluetooth"); return }
@@ -156,7 +156,7 @@ class HidController(
         if (!ok) onStatus("Этот телефон не поддерживает режим Bluetooth-мыши")
     }
 
-    fun stop() {
+    override fun stop() {
         val h = hid ?: return
         try {
             host?.let { h.disconnect(it) }
@@ -185,9 +185,9 @@ class HidController(
 
     // ---------------- мышь ----------------
 
-    fun move(dx: Float, dy: Float) = accumulate { accX += dx; accY += dy }
+    override fun move(dx: Float, dy: Float) = accumulate { accX += dx; accY += dy }
 
-    fun scroll(wheel: Float, pan: Float) = accumulate { accWheel += wheel; accPan += pan }
+    override fun scroll(wheel: Float, pan: Float) = accumulate { accWheel += wheel; accPan += pan }
 
     private inline fun accumulate(block: () -> Unit) {
         synchronized(lock) {
@@ -221,7 +221,7 @@ class HidController(
         }
     }
 
-    fun setButton(mask: Int, down: Boolean) {
+    override fun setButton(mask: Int, down: Boolean) {
         val b = synchronized(lock) {
             buttons = if (down) buttons or mask else buttons and mask.inv()
             buttons
@@ -229,7 +229,7 @@ class HidController(
         sender.execute { sendMouse(b, 0, 0, 0, 0) }
     }
 
-    fun click(mask: Int) {
+    override fun click(mask: Int) {
         setButton(mask, true)
         setButton(mask, false)
     }
@@ -245,14 +245,14 @@ class HidController(
 
     // ---------------- клавиатура ----------------
 
-    fun typeText(text: String) {
+    override fun typeText(text: String) {
         for (c in text) {
             val (mod, code) = KeyMap.lookup(c) ?: continue
             pressKey(code, mod)
         }
     }
 
-    fun pressKey(code: Int, mod: Int = 0) {
+    override fun pressKey(code: Int, mod: Int) {
         sender.execute {
             sendKeyboard(mod, code)
             sendKeyboard(0, 0)

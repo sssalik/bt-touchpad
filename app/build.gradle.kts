@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.bttouchpad"
         minSdk = 28 // Android 9: с этой версии телефон может быть Bluetooth-мышью
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     buildTypes {

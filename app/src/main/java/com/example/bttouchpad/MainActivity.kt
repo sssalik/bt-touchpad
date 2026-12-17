@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val unlockRunnable = Runnable { unlock() }
     private val pinCheckRunnable = Runnable { checkPinned() }
+    private var pinCheckPending = false
 
     private val prefs get() = getSharedPreferences("bt_touchpad", Context.MODE_PRIVATE)
     private val density get() = resources.displayMetrics.density
@@ -279,7 +280,8 @@ class MainActivity : Activity() {
         try { startLockTask() } catch (_: Exception) {}
         content.post { updateGestureExclusion() }
         handler.removeCallbacks(pinCheckRunnable)
-        handler.postDelayed(pinCheckRunnable, 6000)
+        pinCheckPending = true
+        handler.postDelayed(pinCheckRunnable, 15000)
         Toast.makeText(
             this, "Заблокировано. Разблокировать: зажмите оба верхних угла на 2 секунды", Toast.LENGTH_LONG,
         ).show()
@@ -310,6 +312,8 @@ class MainActivity : Activity() {
         getSystemService(ActivityManager::class.java)?.lockTaskModeState ?: ActivityManager.LOCK_TASK_MODE_NONE
 
     private fun checkPinned() {
+        if (!pinCheckPending) return
+        pinCheckPending = false
         if (locked && lockTaskState() == ActivityManager.LOCK_TASK_MODE_NONE) {
             AlertDialog.Builder(this)
                 .setTitle("Закрепление не включилось")
@@ -371,6 +375,11 @@ class MainActivity : Activity() {
         if (hasFocus && locked) {
             hideSystemBars()
             content.post { updateGestureExclusion() }
+            // Окно вернуло фокус (например, закрылся вопрос «Закрепить приложение?») — проверяем закрепление.
+            if (pinCheckPending) {
+                handler.removeCallbacks(pinCheckRunnable)
+                handler.postDelayed(pinCheckRunnable, 700)
+            }
         }
     }
 

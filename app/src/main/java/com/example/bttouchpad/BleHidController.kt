@@ -60,10 +60,12 @@ class BleHidController(
         val DESC_REPORT_REF: UUID = uuid16(0x2908)
 
         private const val REPORT_TYPE_INPUT = 1
+        private const val KEY_LAST_HOST = "ble_last_host"
     }
 
     private val manager = ctx.getSystemService(BluetoothManager::class.java)
     private val adapter: BluetoothAdapter? = manager?.adapter
+    private val prefs = ctx.getSharedPreferences("bt_touchpad", Context.MODE_PRIVATE)
 
     private var server: BluetoothGattServer? = null
     private var advertiser: BluetoothLeAdvertiser? = null
@@ -283,18 +285,15 @@ class BleHidController(
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    host = device
-                    // Держим соединение со своей стороны, чтобы Android его не разорвал.
-                    try { server?.connect(device, false) } catch (_: Exception) {}
-                    stopAdvertising()
-                    val bonded = device.bondState == BluetoothDevice.BOND_BONDED
-                    onStatus(
-                        if (bonded) "Подключено: ${nameOf(device)}"
-                        else "Подключение к ${nameOf(device)}… подтвердите сопряжение",
-                    )
+                    // Сюда приходят и чужие BLE-устройства телефона (часы, наушники) —
+                    // хозяином считаем только ПК, который уже был нашим хостом,
+                    // или того, кто обратится к сервису мыши (см. claimHost).
+                    if (host == null && device.address == prefs.getString(KEY_LAST_HOST, null)) {
+                        claimHost(device)
+                    }
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
-                    if (host == null || host?.address == device.address) {
+                    if (host?.address == device.address) {
                         host = null
                         notifyDone.drainPermits(); notifyDone.release()
                         onStatus("Отключено (код $status). Мышь снова видна для ПК")
@@ -309,7 +308,7 @@ class BleHidController(
         ) {
             val v = valueOf(c)
             respond(device, requestId, offset, v)
-            if (c.uuid == CH_REPORT_MAP) onStatus("Подключение к ${nameOf(device)}… ПК читает описание мыши")
+            if (c.service?.uuid == SVC_HID) claimHost(device)
         }
 
         override fun onDescriptorReadRequest(
@@ -332,9 +331,7 @@ class BleHidController(
         ) {
             if (value != null && d.uuid == DESC_CCCD) {
                 descriptorValues[d] = value
-                if (d.characteristic === mouseReport && value.isNotEmpty() && value[0].toInt() != 0) {
-                    onStatus("Подключено: ${nameOf(device)}")
-                }
+                if (d.characteristic?.service?.uuid == SVC_HID) claimHost(device)
             }
             if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
         }
@@ -344,8 +341,26 @@ class BleHidController(
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
-            notifyDone.release()
+            releaseNotify()
         }
+    }
+
+    /** Разрешение на следующую отправку — не больше одного, даже если ответы пришли с опозданием. */
+    private fun releaseNotify() {
+        synchronized(notifyDone) {
+            if (notifyDone.availablePermits() == 0) notifyDone.release()
+        }
+    }
+
+    /** ПК обратился к сервису мыши — запоминаем его как хозяина. Чужие устройства не перехватывают мышь. */
+    private fun claimHost(device: BluetoothDevice) {
+        if (host != null) return
+        host = device
+        prefs.edit().putString(KEY_LAST_HOST, device.address).apply()
+        // Держим соединение со своей стороны, чтобы Android его не разорвал.
+        try { server?.connect(device, false) } catch (_: Exception) {}
+        stopAdvertising()
+        onStatus("Подключено: ${nameOf(device)}")
     }
 
     private fun respond(device: BluetoothDevice, requestId: Int, offset: Int, v: ByteArray) {
@@ -370,15 +385,15 @@ class BleHidController(
         try {
             if (Build.VERSION.SDK_INT >= 33) {
                 val r = s.notifyCharacteristicChanged(d, c, false, payload)
-                if (r != BluetoothGatt.GATT_SUCCESS) notifyDone.release()
+                if (r != BluetoothGatt.GATT_SUCCESS) releaseNotify()
             } else {
                 @Suppress("DEPRECATION")
                 c.value = payload
                 @Suppress("DEPRECATION")
-                if (!s.notifyCharacteristicChanged(d, c, false)) notifyDone.release()
+                if (!s.notifyCharacteristicChanged(d, c, false)) releaseNotify()
             }
         } catch (_: Exception) {
-            notifyDone.release()
+            releaseNotify()
         }
     }
 
